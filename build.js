@@ -74,6 +74,7 @@ let fonteDados = { origem: 'exemplo', motivo: '' };
 let buscaAtual = '';
 let marcaAtiva = '';
 let somenteImportadas = false;
+let tipoArmazenamentoAtivo = ''; // '', 'SSD' ou 'HD' (só na aba Armazenamento)
 
 // Benchmarks já consultados por par CPU|GPU (evita repetir a consulta a cada clique).
 const cacheBenchmarks = new Map();
@@ -418,6 +419,7 @@ function renderCategorias() {
       // da troca. A busca é mantida, porque pode valer para a nova categoria.
       marcaAtiva = '';
       somenteImportadas = false;
+      tipoArmazenamentoAtivo = '';
       render();
     });
 
@@ -619,9 +621,31 @@ function combinaComBusca(peca, termo) {
     .every(palavra => alvo.includes(palavra));
 }
 
+// SSD ou HD: HD é o que tem RPM, NAS, vigilância ou linha Barracuda/IronWolf/Red/Purple.
+function tipoArmazenamento(peca) {
+  const explicito = String(peca.tipo_armazenamento || '').toUpperCase();
+  if (explicito === 'SSD' || explicito === 'HD') return explicito;
+
+  const alvo = normalizarTexto(`${peca.nome || ''} ${peca.specs || ''}`);
+  return /\b(hd|hdd|nas|surveillance|barracuda|ironwolf|red plus|purple)\b|\d\s*rpm/.test(alvo)
+    ? 'HD'
+    : 'SSD';
+}
+
 function renderFiltrosMarcas(pecasBase) {
   const wrap = document.getElementById('filtros-marca');
   if (!wrap) return;
+
+  const ehArmazenamento = categoriaAtiva === 'armazenamento';
+  const totalSSD = ehArmazenamento ? pecasBase.filter(p => tipoArmazenamento(p) === 'SSD').length : 0;
+  const totalHD = ehArmazenamento ? pecasBase.filter(p => tipoArmazenamento(p) === 'HD').length : 0;
+  if (tipoArmazenamentoAtivo && (!ehArmazenamento || !(tipoArmazenamentoAtivo === 'SSD' ? totalSSD : totalHD))) {
+    tipoArmazenamentoAtivo = '';
+  }
+
+  if (ehArmazenamento && tipoArmazenamentoAtivo) {
+    pecasBase = pecasBase.filter(p => tipoArmazenamento(p) === tipoArmazenamentoAtivo);
+  }
 
   const importadas = pecasBase.filter(ehImportada);
 
@@ -675,7 +699,28 @@ function renderFiltrosMarcas(pecasBase) {
     </button>
   ` : '';
 
+  const chipTipo = (valor, rotulo, total) => {
+    const ativo = tipoArmazenamentoAtivo === valor;
+
+    return `
+      <button type="button" data-tipo="${valor}" aria-pressed="${ativo}"
+        class="rounded-full border px-3 py-1.5 font-medium transition-colors ${
+          ativo
+            ? 'border-copper-light dark:border-accent bg-copper-light dark:bg-copper text-white'
+            : 'border-line-light dark:border-line text-ink-light dark:text-ink hover:border-copper-light dark:hover:border-accent'
+        }">
+        ${rotulo} <span class="opacity-60">${total}</span>
+      </button>
+    `;
+  };
+
+  const chipsTipo = ehArmazenamento && (totalSSD || totalHD)
+    ? chipTipo('SSD', 'SSD', totalSSD) + chipTipo('HD', 'HD', totalHD) +
+      '<span class="self-center text-muted-light dark:text-muted" aria-hidden="true">|</span>'
+    : '';
+
   wrap.innerHTML =
+    chipsTipo +
     chip('', 'Todas', pecasBase.length) +
     chipImportadas +
     marcas.map(([marca, total]) => chip(marca, marca, total)).join('');
@@ -685,6 +730,16 @@ function renderFiltrosMarcas(pecasBase) {
     const novo = wrap.querySelector(seletor);
     if (novo && typeof novo.focus === 'function') novo.focus();
   };
+
+  wrap.querySelectorAll('button[data-tipo]').forEach(botao => {
+    botao.addEventListener('click', () => {
+      const tipo = botao.dataset.tipo;
+      tipoArmazenamentoAtivo = tipoArmazenamentoAtivo === tipo ? '' : tipo;
+      marcaAtiva = '';
+      renderPecas();
+      refocar(`button[data-tipo="${tipo}"]`);
+    });
+  });
 
   wrap.querySelectorAll('button[data-marca]').forEach(botao => {
     botao.addEventListener('click', () => {
@@ -720,16 +775,18 @@ function renderPecas() {
 
   const termo = normalizarTexto(buscaAtual);
   const pecasFiltradas = compativeis
+    .filter(peca => !tipoArmazenamentoAtivo || categoriaAtiva !== 'armazenamento' || tipoArmazenamento(peca) === tipoArmazenamentoAtivo)
     .filter(peca => !somenteImportadas || ehImportada(peca))
     .filter(peca => !marcaAtiva || (peca.marca || '') === marcaAtiva)
     .filter(peca => combinaComBusca(peca, termo));
 
   const info = document.getElementById('resultado-info');
   if (info) {
-    const filtrando = Boolean(termo || marcaAtiva || somenteImportadas);
+    const filtrando = Boolean(termo || marcaAtiva || somenteImportadas || tipoArmazenamentoAtivo);
     info.classList.toggle('hidden', !filtrando);
     info.textContent = filtrando
       ? `${pecasFiltradas.length} de ${compativeis.length} peças` +
+        (tipoArmazenamentoAtivo ? ` · ${tipoArmazenamentoAtivo}` : '') +
         (somenteImportadas ? ' · AliExpress' : '') +
         (marcaAtiva ? ` · ${marcaAtiva}` : '') +
         (termo ? ` · “${buscaAtual.trim()}”` : '')
@@ -763,6 +820,7 @@ function renderPecas() {
         buscaAtual = '';
         marcaAtiva = '';
         somenteImportadas = false;
+        tipoArmazenamentoAtivo = '';
 
         const campo = document.getElementById('busca');
         if (campo) campo.value = '';
@@ -947,6 +1005,7 @@ function renderResumo() {
         categoriaAtiva = botao.dataset.categoria;
         marcaAtiva = '';
         somenteImportadas = false;
+        tipoArmazenamentoAtivo = '';
         render();
 
         const grid = document.getElementById('pecas-grid');
@@ -1804,6 +1863,7 @@ function aplicarBuild(pecas) {
   categoriaAtiva = 'cpu';
   marcaAtiva = '';
   somenteImportadas = false;
+  tipoArmazenamentoAtivo = '';
   render();
 }
 
