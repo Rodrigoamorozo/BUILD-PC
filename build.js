@@ -549,8 +549,8 @@ function regraCompatTexto() {
     if (!slots) return `A ${placa.nome} ainda não tem a quantidade de slots cadastrada. Confira no site do fabricante.`;
 
     const usados = pentesEmUso();
-    return `A ${placa.nome} tem ${slots} slots de memória. Você usou ${usados} de ${slots}` +
-      `${usados > slots ? ' (passou do limite)' : ''}.`;
+    return `A ${placa.nome} tem ${slots} slots de memória. Em uso: ${usados} de ${slots}` +
+      `${usados > slots ? ' — passou do limite' : ''}. Kits sem a indicação "2x" contam como 1 pente.`;
   }
 
   if (categoriaAtiva === 'armazenamento' && build['placa-mae']) {
