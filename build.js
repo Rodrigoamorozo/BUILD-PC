@@ -98,6 +98,23 @@ function pecaSelecionada(categoriaId, peca) {
   return listaPecas(categoriaId).some(item => item.id === peca.id);
 }
 
+// Aviso rápido no pé da tela (some sozinho). Texto sempre via textContent.
+let timerToast = null;
+function mostrarToast(texto) {
+  let el = document.getElementById('toast-build');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast-build';
+    el.setAttribute('role', 'status');
+    el.className = 'fixed left-1/2 bottom-24 lg:bottom-8 z-[70] w-[min(92vw,26rem)] -translate-x-1/2 rounded-lg border border-yellow-500/50 bg-panel-light dark:bg-panel px-4 py-3 text-sm text-ink-light dark:text-ink shadow-lg';
+    document.body.appendChild(el);
+  }
+  el.textContent = texto;
+  el.classList.remove('hidden');
+  clearTimeout(timerToast);
+  timerToast = setTimeout(() => el.classList.add('hidden'), 5000);
+}
+
 function alternarPeca(categoriaId, peca) {
   const atuais = listaPecas(categoriaId);
   const jaTem = atuais.some(item => item.id === peca.id);
@@ -118,6 +135,11 @@ function alternarPeca(categoriaId, peca) {
   if (categoriaAceitaVarias(categoriaId)) {
     build[categoriaId] = [...atuais, peca];
   } else {
+    // Só cabe uma fonte no PC: avisa que a anterior saiu.
+    if (categoriaId === 'fonte' && atuais.length) {
+      mostrarToast(`Só cabe uma fonte no PC. Troquei a ${atuais[0].nome} pela ${peca.nome}.`);
+      delete quantidades[atuais[0].id];
+    }
     build[categoriaId] = peca;
   }
 }
@@ -324,7 +346,6 @@ function checarCompatibilidade() {
     }
 
     // Vermelho só quando o consumo estimado passa do que a fonte entrega.
-    // Pouca folga (85% a 100%) vira uma nota discreta no resumo (ver folgaFonteTexto).
     if (consumoEstimado > Number(fonte.potencia_w)) {
       avisos.push(
         `A fonte de ${fonte.potencia_w}W não dá conta do consumo estimado (${consumoEstimado}W) — escolha uma fonte mais potente.`
@@ -549,8 +570,8 @@ function regraCompatTexto() {
     if (!slots) return `A ${placa.nome} ainda não tem a quantidade de slots cadastrada. Confira no site do fabricante.`;
 
     const usados = pentesEmUso();
-    return `A ${placa.nome} tem ${slots} slots de memória. Em uso: ${usados} de ${slots}` +
-      `${usados > slots ? ' — passou do limite' : ''}. Kits sem a indicação "2x" contam como 1 pente.`;
+    return `A ${placa.nome} tem ${slots} slots de memória. Você usou ${usados} de ${slots}` +
+      `${usados > slots ? ' (passou do limite)' : ''}.`;
   }
 
   if (categoriaAtiva === 'armazenamento' && build['placa-mae']) {
@@ -1261,8 +1282,6 @@ function renderResumo() {
     const temImportada = escolhidas.some(item => ehImportada(item.peca));
     const notas = [];
     if (temImportada) notas.push('Inclui peça importada: o total soma só o frete estimado cadastrado, sem imposto de importação e sem garantia no Brasil.');
-    const folga = folgaFonteTexto();
-    if (folga) notas.push(folga);
     avisoImportada.classList.toggle('hidden', !notas.length);
     avisoImportada.textContent = notas.join(' ');
   }
@@ -2098,7 +2117,12 @@ function aplicarDados(dados) {
 
     // Categoria de peça única (fonte, gabinete, placa-mãe...): link ou build salvo
     // com mais de uma peça não pode levar duas para a montagem. Fica a primeira.
-    if (!categoriaAceitaVarias(cat.id)) pecas = pecas.slice(0, 1);
+    if (!categoriaAceitaVarias(cat.id)) {
+      if (cat.id === 'fonte' && pecas.length > 1) {
+        mostrarToast('Este build tinha mais de uma fonte. Deixei só a primeira: só cabe uma fonte no PC.');
+      }
+      pecas = pecas.slice(0, 1);
+    }
 
     build[cat.id] = pecas.length === 1 ? pecas[0] : pecas;
 
