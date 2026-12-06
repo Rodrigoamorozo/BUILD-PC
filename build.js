@@ -10,7 +10,7 @@
 const CATEGORIAS = [
   { id: 'cpu', label: 'Processador' },
   { id: 'placa-mae', label: 'Placa-mãe' },
-  { id: 'memoria', label: 'Memória', multiplo: true },
+  { id: 'memoria', label: 'Memória RAM', multiplo: true },
   { id: 'placa-video', label: 'Placa de vídeo' },
   { id: 'armazenamento', label: 'Armazenamento', multiplo: true },
   { id: 'fonte', label: 'Fonte' },
@@ -380,7 +380,73 @@ function filtrarCompativeis(pecas) {
     );
   }
 
+  // Armazenamento: placa-mãe que não tem M.2 NVMe só aceita SATA.
+  if (categoriaAtiva === 'armazenamento' && build['placa-mae']) {
+    const placa = build['placa-mae'];
+
+    return pecas.filter(p => tipoConexaoArmazenamento(p) !== 'NVMe' || placaAceitaNvme(placa));
+  }
+
+  // Fonte: só as recomendadas para o consumo estimado das peças já escolhidas
+  // (uso entre 40% e 85% da fonte) e sem as compactas (SFX/Flex) quando o
+  // gabinete escolhido não declara aceitá-las.
+  if (categoriaAtiva === 'fonte') {
+    const faixa = faixaFonteRecomendada(pecas);
+    const gab = build.gabinete;
+    const textoGab = gab ? `${gab.nome || ''} ${gab.specs || ''}`.toLowerCase() : '';
+
+    return pecas.filter(p => {
+      const capacidade = Number(p.potencia_w);
+      if (faixa && Number.isFinite(capacidade) && capacidade > 0 &&
+          (capacidade < faixa.min || capacidade > faixa.max)) return false;
+      if (gab && fonteCompacta(p) && !/flex|sfx|1u/.test(textoGab)) return false;
+      return true;
+    });
+  }
+
   return pecas;
+}
+
+// Faixa de potência recomendada: a fonte trabalha com no máximo 85% de carga
+// (folga para picos) e não tão sobrando que fique cara e fora da faixa de
+// eficiência. Se sobrarem poucas opções, aceita qualquer uma que aguente o consumo.
+function faixaFonteRecomendada(fontes) {
+  const consumo = consumoEstimadoBuild();
+  if (!(consumo > 0)) return null;
+
+  let min = Math.ceil(consumo / 0.85);
+  let max = Math.max(Math.ceil(consumo * 2.2), 550);
+
+  const comPotencia = fontes.filter(f => Number(f.potencia_w) > 0);
+  const naFaixa = comPotencia.filter(f => Number(f.potencia_w) >= min && Number(f.potencia_w) <= max);
+
+  if (naFaixa.length < 3) {
+    min = consumo;
+    max = Infinity;
+  }
+
+  return { consumo, min, max };
+}
+
+// 'NVMe' (M.2), 'SATA' ou '' quando não dá para saber.
+function tipoConexaoArmazenamento(peca) {
+  const alvo = normalizarTexto(`${peca.tipo_conexao || ''} ${peca.nome || ''}`);
+  if (/nvme|m\.2/.test(alvo)) return 'NVMe';
+  if (/sata|rpm|\bhd\b|nas|surveillance/.test(alvo)) return 'SATA';
+  return '';
+}
+
+// Dado da placa primeiro; sem dado, as plataformas atuais (AM4, AM5, LGA1700,
+// LGA1851) e a X99 têm M.2 NVMe. Plataformas antigas sem dado: não aceita.
+function placaAceitaNvme(placa) {
+  if (placa.suporta_nvme === true) return true;
+  if (placa.suporta_nvme === false) return false;
+
+  return /^(am4|am5|lga ?1700|lga ?1851|lga ?1200|lga ?2011-3)$/i.test(String(placa.socket || '').trim());
+}
+
+function fonteCompacta(peca) {
+  return /flex|sfx|1u/i.test(`${peca.formato || ''} ${peca.nome || ''}`);
 }
 
 // ---------- 6) Renderização das categorias ----------
@@ -443,14 +509,47 @@ function renderDica() {
     : '') + varias;
 }
 
+// Explica a regra aplicada em armazenamento e fonte, mesmo quando ela não esconde nada.
+function regraCompatTexto() {
+  if (categoriaAtiva === 'armazenamento' && build['placa-mae']) {
+    const placa = build['placa-mae'];
+    return placaAceitaNvme(placa)
+      ? `A ${placa.nome} tem M.2 NVMe e SATA: todos os modelos servem.`
+      : `A ${placa.nome} não tem M.2 NVMe: só aparecem os SATA.`;
+  }
+
+  if (categoriaAtiva === 'fonte') {
+    const faixa = faixaFonteRecomendada(
+      todasPecas.filter(p => p.categoria === 'fonte')
+    );
+    if (faixa) {
+      const gab = build.gabinete;
+      const textoGab = gab ? `${gab.nome || ''} ${gab.specs || ''}`.toLowerCase() : '';
+      const compacta = gab && !/flex|sfx|1u/.test(textoGab) ? ' Fontes SFX/Flex ficam de fora porque o gabinete não declara aceitá-las.' : '';
+      const alvo = Number.isFinite(faixa.max)
+        ? `de ${faixa.min}W a ${faixa.max}W`
+        : `a partir de ${faixa.min}W`;
+      return `Consumo estimado das peças escolhidas: ${faixa.consumo}W. Fontes recomendadas: ${alvo}.${compacta}`;
+    }
+  }
+
+  return '';
+}
+
 function renderFiltroInfo(totalNaCategoria, totalFiltrado) {
   const el = document.getElementById('filtro-info');
   if (!el) return;
 
+  const regra = regraCompatTexto();
+
   if (totalFiltrado < totalNaCategoria) {
     el.classList.remove('hidden');
     el.textContent =
-      `Mostrando ${totalFiltrado} de ${totalNaCategoria}: só as compatíveis com o que você já escolheu.`;
+      `Mostrando ${totalFiltrado} de ${totalNaCategoria}: só as compatíveis com o que você já escolheu.` +
+      (regra ? ` ${regra}` : '');
+  } else if (regra) {
+    el.classList.remove('hidden');
+    el.textContent = regra;
   } else {
     el.classList.add('hidden');
     el.textContent = '';
@@ -587,6 +686,22 @@ function rotuloPreco(peca) {
   return peca.preco_status && peca.preco_status !== 'verificado' && !atualizado
     ? 'preço estimado — confira na loja'
     : '';
+}
+
+// Selo com o dado que decide a compatibilidade: DDR da memória e da placa-mãe,
+// NVMe ou SATA no armazenamento.
+function seloTecnicoHTML(peca) {
+  let texto = '';
+
+  if ((peca.categoria === 'memoria' || peca.categoria === 'placa-mae') && peca.tipo_memoria) {
+    texto = peca.tipo_memoria;
+  } else if (peca.categoria === 'armazenamento') {
+    texto = tipoConexaoArmazenamento(peca);
+  }
+
+  if (!texto) return '';
+
+  return `<span class="rounded-full border border-line-light dark:border-line px-2 py-0.5 text-[11px] text-ink-light dark:text-ink">${escaparHTML(texto)}</span>`;
 }
 
 function seloImportadaHTML(peca) {
@@ -860,7 +975,7 @@ function renderPecas() {
           loading="lazy" decoding="async" referrerpolicy="no-referrer"
           class="mb-3 h-32 w-full rounded-md bg-bg-light dark:bg-bg object-contain">
       ` : ''}
-      <p class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-light dark:text-muted mb-1">${escaparHTML(peca.marca)}${seloImportadaHTML(peca)}</p>
+      <p class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-light dark:text-muted mb-1">${escaparHTML(peca.marca)}${seloTecnicoHTML(peca)}${seloImportadaHTML(peca)}</p>
       <h4 class="font-display font-semibold mb-1 pr-6">${escaparHTML(peca.nome)}</h4>
       <p class="text-xs text-muted-light dark:text-muted mb-3 min-h-[1rem]">${escaparHTML(peca.specs || '')}</p>
       ${importadaHTML(peca)}
@@ -1033,7 +1148,7 @@ function renderResumo() {
       li.className = 'space-y-1';
       li.innerHTML = `
         <div class="flex items-center justify-between gap-3">
-          <span class="text-muted-light dark:text-muted truncate min-w-0">${escaparHTML(peca.nome)}${qtdPeca(peca) > 1
+          <span class="text-muted-light dark:text-muted truncate min-w-0">${escaparHTML(peca.nome)}${(peca.categoria === 'memoria' || peca.categoria === 'placa-mae') && peca.tipo_memoria && !normalizarTexto(peca.nome).includes(normalizarTexto(peca.tipo_memoria)) ? ` <span class="font-mono text-[11px] text-copper-light dark:text-accent">${escaparHTML(peca.tipo_memoria)}</span>` : ''}${qtdPeca(peca) > 1
             ? ` <span class="font-mono text-[11px] text-copper-light dark:text-accent">×${qtdPeca(peca)}</span>`
             : ''}</span>
           <span class="flex items-center gap-2 shrink-0">
@@ -1997,6 +2112,53 @@ async function copiarTexto(texto) {
   }
 }
 
+// Salvar e compartilhar exigem conta. Sem conta, guarda o build, avisa e leva ao login;
+// ao voltar, o build é restaurado e a ação continua.
+const CHAVE_PENDENTE = 'buildpc:pendente';
+
+async function temConta() {
+  try {
+    if (typeof sessaoAtual !== 'function') return false;
+    return Boolean(await sessaoAtual());
+  } catch {
+    return false;
+  }
+}
+
+async function exigirConta(acao) {
+  if (await temConta()) return true;
+
+  try {
+    localStorage.setItem(CHAVE_PENDENTE, JSON.stringify({ acao, dados: serializarBuild() }));
+  } catch { /* sem armazenamento: o build não será restaurado ao voltar */ }
+
+  const dialogo = document.getElementById('dlg-conta');
+  if (!dialogo) { window.location.href = 'login.html?voltar=buildpc.html&modo=criar'; return false; }
+
+  const verbo = acao === 'compartilhar' ? 'compartilhar' : 'salvar';
+  document.getElementById('dlg-conta-texto').textContent =
+    `Para ${verbo} um build você precisa de uma conta. É grátis e leva um minuto. Seu build fica guardado e volta quando você entrar.`;
+  document.getElementById('dlg-conta-criar').href = 'login.html?voltar=buildpc.html&modo=criar';
+  document.getElementById('dlg-conta-entrar').href = 'login.html?voltar=buildpc.html';
+  document.getElementById('dlg-conta-fechar').onclick = () => fecharDialogo(dialogo);
+  abrirDialogo(dialogo);
+  return false;
+}
+
+// Depois do login: devolve o build que a pessoa tinha montado e continua a ação.
+async function retomarPendente() {
+  let pendente = null;
+  try { pendente = JSON.parse(localStorage.getItem(CHAVE_PENDENTE) || 'null'); } catch { /* ignora */ }
+  if (!pendente) return;
+  if (!(await temConta())) return;
+
+  try { localStorage.removeItem(CHAVE_PENDENTE); } catch { /* ignora */ }
+  if (pendente.dados && Object.keys(pendente.dados).length) aplicarDados(pendente.dados);
+
+  if (pendente.acao === 'compartilhar') compartilharBuild();
+  else if (pendente.acao === 'salvar') salvarBuild();
+}
+
 function salvarBuild() {
   const dados = serializarBuild();
 
@@ -2137,10 +2299,10 @@ function renderModelos() {
   }
 
   const btnSalvar = document.getElementById('btn-salvar');
-  if (btnSalvar) btnSalvar.addEventListener('click', salvarBuild);
+  if (btnSalvar) btnSalvar.addEventListener('click', async () => { if (await exigirConta('salvar')) salvarBuild(); });
 
   const btnCompartilhar = document.getElementById('btn-compartilhar');
-  if (btnCompartilhar) btnCompartilhar.addEventListener('click', compartilharBuild);
+  if (btnCompartilhar) btnCompartilhar.addEventListener('click', async () => { if (await exigirConta('compartilhar')) compartilharBuild(); });
 
   const select = document.getElementById('builds-salvos');
   if (select) {
@@ -2161,4 +2323,5 @@ function renderModelos() {
   renderModelos();
   renderBuildsSalvos();
   lerLinkCompartilhado();
+  retomarPendente();
 })();

@@ -187,6 +187,17 @@
     </button>
   </div>
 
+  <!-- Salvar/compartilhar pedem conta -->
+  <dialog id="dlg-conta" aria-labelledby="dlg-conta-titulo" class="w-[min(92vw,26rem)] rounded-xl border border-line-light dark:border-line bg-panel-light dark:bg-panel p-6 text-ink-light dark:text-ink backdrop:bg-black/60">
+    <h2 id="dlg-conta-titulo" class="font-display font-semibold text-lg mb-2">Crie uma conta para continuar</h2>
+    <p id="dlg-conta-texto" class="text-sm text-muted-light dark:text-muted mb-5"></p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" id="dlg-conta-fechar" class="rounded-lg border border-line-light dark:border-line px-4 py-2 text-sm text-muted-light dark:text-muted hover:text-ink-light dark:hover:text-ink transition-colors">Agora não</button>
+      <a id="dlg-conta-entrar" href="login.html" class="rounded-lg border border-line-light dark:border-line px-4 py-2 text-sm text-ink-light dark:text-ink hover:border-copper-light dark:hover:border-accent transition-colors">Já tenho conta</a>
+      <a id="dlg-conta-criar" href="login.html" class="rounded-lg bg-copper-light dark:bg-copper px-4 py-2 text-sm font-medium text-white hover:opacity-90 transition-opacity">Criar conta</a>
+    </div>
+  </dialog>
+
   <!-- Salvar build: pede o nome e, depois de salvar, mostra o link para compartilhar -->
   <dialog id="dlg-build" aria-labelledby="dlg-titulo" class="w-[min(92vw,26rem)] rounded-xl border border-line-light dark:border-line bg-panel-light dark:bg-panel p-6 text-ink-light dark:text-ink backdrop:bg-black/60">
     <form id="dlg-form-nome" method="dialog" novalidate>

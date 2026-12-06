@@ -139,7 +139,7 @@ els.form.addEventListener('submit', async (evento) => {
     if (estado.modo === 'entrar') {
       const r = await entrarComEmail(email, senha);
       if (!r.ok) { mostrarMensagem(r.mensagem, 'erro'); return; }
-      window.location.href = 'index.html';
+      window.location.href = destinoAposLogin();
       return;
     }
 
@@ -147,7 +147,7 @@ els.form.addEventListener('submit', async (evento) => {
       // Cria a conta no Supabase e já entra com ela, sem verificação por e-mail
       const r = await criarConta(email, senha, els.nome.value);
       if (!r.ok) { mostrarMensagem(r.mensagem, 'erro'); return; }
-      window.location.href = 'index.html';
+      window.location.href = destinoAposLogin();
       return;
     }
 
@@ -165,13 +165,19 @@ els.form.addEventListener('submit', async (evento) => {
   }
 });
 
+// Volta para a página de onde a pessoa veio (só destinos conhecidos) ou para o início.
+function destinoAposLogin() {
+  const voltar = new URLSearchParams(window.location.search).get('voltar');
+  return voltar === 'buildpc.html' ? 'buildpc.html' : 'index.html';
+}
+
 // Se a pessoa já está logada, não faz sentido mostrar o login de novo.
 (async function initAuth() {
-  setModo('entrar');
+  setModo(new URLSearchParams(window.location.search).get('modo') === 'criar' ? 'criar' : 'entrar');
   try {
     if (typeof sessaoAtual === 'function') {
       const sessao = await sessaoAtual();
-      if (sessao) window.location.href = 'index.html';
+      if (sessao) window.location.href = destinoAposLogin();
     }
   } catch (erro) {
     console.error('Não foi possível checar a sessão:', erro);
