@@ -279,6 +279,17 @@ function checarCompatibilidade() {
     }
   }
 
+  // Mais pentes do que slots na placa-mãe.
+  const slotsPlaca = slotsDaPlaca();
+  if (slotsPlaca && memorias.length) {
+    const usados = pentesEmUso();
+    if (usados > slotsPlaca) {
+      avisos.push(
+        `Você escolheu ${usados} pentes de memória, mas a ${placaMae.nome} tem só ${slotsPlaca} slots — remova um pente ou troque o kit.`
+      );
+    }
+  }
+
   // Placas X99/X79 de servidor aceitam só RDIMM (ECC REG); desktop usa UDIMM.
   if (placaMae && placaMae.tipo_modulo) {
     const modulo = memorias.find(
@@ -428,6 +439,25 @@ function faixaFonteRecomendada(fontes) {
   return { consumo, min, max };
 }
 
+// Quantos pentes tem o kit: "(2x16GB)" ou "16GB (2x8)" valem 2; sem indicação, null.
+function pentesDoKit(peca) {
+  const m = String(peca.nome || '').match(/(\d+)\s*x\s*\d+/i);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 8 ? n : null;
+}
+
+// Pentes de memória escolhidos (kit sem indicação conta como 1 pente).
+function pentesEmUso() {
+  return listaPecas('memoria').reduce(
+    (soma, peca) => soma + (pentesDoKit(peca) || 1) * qtdPeca(peca), 0
+  );
+}
+
+function slotsDaPlaca() {
+  const n = Number((build['placa-mae'] || {}).slots_memoria);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 // 'NVMe' (M.2), 'SATA' ou '' quando não dá para saber.
 function tipoConexaoArmazenamento(peca) {
   const alvo = normalizarTexto(`${peca.tipo_conexao || ''} ${peca.nome || ''}`);
@@ -511,6 +541,18 @@ function renderDica() {
 
 // Explica a regra aplicada em armazenamento e fonte, mesmo quando ela não esconde nada.
 function regraCompatTexto() {
+  if (categoriaAtiva === 'memoria') {
+    const placa = build['placa-mae'];
+    if (!placa) return 'Escolha a placa-mãe para ver quantos slots de memória ela tem.';
+
+    const slots = slotsDaPlaca();
+    if (!slots) return `A ${placa.nome} ainda não tem a quantidade de slots cadastrada. Confira no site do fabricante.`;
+
+    const usados = pentesEmUso();
+    return `A ${placa.nome} tem ${slots} slots de memória. Você usou ${usados} de ${slots}` +
+      `${usados > slots ? ' (passou do limite)' : ''}.`;
+  }
+
   if (categoriaAtiva === 'armazenamento' && build['placa-mae']) {
     const placa = build['placa-mae'];
     return placaAceitaNvme(placa)
@@ -693,8 +735,13 @@ function rotuloPreco(peca) {
 function seloTecnicoHTML(peca) {
   let texto = '';
 
-  if ((peca.categoria === 'memoria' || peca.categoria === 'placa-mae') && peca.tipo_memoria) {
-    texto = peca.tipo_memoria;
+  if (peca.categoria === 'placa-mae' && peca.tipo_memoria) {
+    texto = Number(peca.slots_memoria) > 0
+      ? `${peca.tipo_memoria} · ${peca.slots_memoria} slots`
+      : peca.tipo_memoria;
+  } else if (peca.categoria === 'memoria' && peca.tipo_memoria) {
+    const pentes = pentesDoKit(peca);
+    texto = pentes ? `${peca.tipo_memoria} · ${pentes} ${pentes === 1 ? 'pente' : 'pentes'}` : peca.tipo_memoria;
   } else if (peca.categoria === 'armazenamento') {
     texto = tipoConexaoArmazenamento(peca);
   }
@@ -2043,17 +2090,22 @@ function aplicarDados(dados) {
 
   CATEGORIAS.forEach(cat => {
     const itens = dados[cat.id] || [];
-    const pecas = itens
+    let pecas = itens
       .map(item => todasPecas.find(p => p.id === item.id))
       .filter(Boolean);
 
     if (!pecas.length) return;
 
+    // Categoria de peça única (fonte, gabinete, placa-mãe...): link ou build salvo
+    // com mais de uma peça não pode levar duas para a montagem. Fica a primeira.
+    if (!categoriaAceitaVarias(cat.id)) pecas = pecas.slice(0, 1);
+
     build[cat.id] = pecas.length === 1 ? pecas[0] : pecas;
 
     pecas.forEach(peca => {
       const item = itens.find(i => i.id === peca.id);
-      quantidades[peca.id] = Math.max(1, Number(item && item.qtd) || 1);
+      const qtd = Math.max(1, Number(item && item.qtd) || 1);
+      quantidades[peca.id] = categoriaAceitaVarias(cat.id) ? qtd : 1;
     });
   });
 
